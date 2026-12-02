@@ -17,12 +17,23 @@ import {
 import type { z } from 'zod';
 
 import type { PatternTerm } from '@/lib/contracts/coincidence';
+import type {
+  CandidatePayload,
+  ExtractedItem,
+  Finding,
+  Locator,
+  RunConfig,
+  RunStats,
+} from '@/lib/contracts/ingestion';
 import type { AlternativeDating } from '@/lib/contracts/timeline';
 import {
   ALIGNMENT_KINDS,
   ANCHOR_KINDS,
   BASIS,
+  CANDIDATE_KINDS,
+  CANDIDATE_STATUSES,
   DATE_PRECISIONS,
+  INGEST_PROVIDERS,
   KEY_SOURCES,
   MEASUREMENT_CONDITIONS,
   MERIDIAN_SIDES,
@@ -567,5 +578,142 @@ export const numericalPatterns = pgTable(
     ...contentChecks('numerical_patterns', t),
     index('numerical_patterns_site_idx').on(t.siteId),
     check('numerical_patterns_target_positive', sql`${t.target} > 0`),
+  ]
+);
+
+// ---------------------------------------------------------------------------
+// Ingestion (milestone 6). AI output lands here first, never in the public tables
+// above (planning handoff, section 8, rule 4): a person reviews each candidate and
+// promotion copies approved ones into the public tables. Payloads follow the
+// versioned envelope in lib/contracts/ingestion.ts and are validated by Zod on write
+// and read.
+
+/**
+ * The exact text a run extracted from, so passage verification can be repeated. For
+ * podcasts and videos this holds only the hand-captured snippet, never a full
+ * transcript. `source_id` is set when the source is registered in `sources`;
+ * candidates from an unregistered source can't be promoted until it is.
+ */
+export const sourceSnapshots = pgTable(
+  'source_snapshots',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sourceSlug: text('source_slug').notNull(),
+    sourceId: uuid('source_id').references(() => sources.id),
+    text: text('text').notNull(),
+    /** SHA-256 (hex) of `text` as UTF-8. */
+    contentHash: text('content_hash').notNull(),
+    retrievedAt: timestamp('retrieved_at', { withTimezone: true }).notNull(),
+    url: text('url'),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('source_snapshots_source_hash_unique').on(t.sourceSlug, t.contentHash),
+    check('source_snapshots_slug_format', sql`${t.sourceSlug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`),
+    check('source_snapshots_hash_format', sql`${t.contentHash} ~ '^[0-9a-f]{64}$'`),
+  ]
+);
+
+/** One extraction run over one snapshot: what ran, with which settings, and what it found. */
+export const ingestionRuns = pgTable(
+  'ingestion_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    snapshotId: uuid('snapshot_id')
+      .notNull()
+      .references(() => sourceSnapshots.id),
+    sourceSlug: text('source_slug').notNull(),
+    siteSlug: text('site_slug').notNull(),
+    provider: text('provider').notNull(),
+    /** The model the provider reported (or the alias asked for). */
+    model: text('model').notNull(),
+    promptVersion: text('prompt_version').notNull(),
+    /** INGESTION_SCHEMA_VERSION the payloads were written with. */
+    payloadSchemaVersion: integer('payload_schema_version').notNull(),
+    config: jsonb('config').$type<RunConfig>().notNull(),
+    stats: jsonb('stats').$type<RunStats>().notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index('ingestion_runs_snapshot_idx').on(t.snapshotId),
+    check('ingestion_runs_provider_check', oneOf('provider', INGEST_PROVIDERS)),
+    check('ingestion_runs_finished_after_start', sql`${t.finishedAt} >= ${t.startedAt}`),
+  ]
+);
+
+/** AI output awaiting review. Never read by the public site. */
+export const extractionCandidates = pgTable(
+  'extraction_candidates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => ingestionRuns.id, { onDelete: 'cascade' }),
+    /** Order within the run's output. */
+    position: integer('position').notNull(),
+    kind: text('kind').notNull(),
+    /** The model's item exactly as returned, for audit and re-normalization. */
+    extracted: jsonb('extracted').$type<ExtractedItem['item']>().notNull(),
+    /** Normalized payload (envelope contract for `kind`); null when it failed validation. */
+    payload: jsonb('payload').$type<CandidatePayload>(),
+    quote: text('quote').notNull(),
+    locator: jsonb('locator').$type<Locator>().notNull(),
+    /** Set by lib/ingest/verify.ts against the run's snapshot, never by hand. */
+    passageVerified: boolean('passage_verified').notNull(),
+    /** Span of the quote in the snapshot text (JS string offsets). */
+    charStart: integer('char_start'),
+    charEnd: integer('char_end'),
+    /** Places in the snapshot the quote matches (more than one needs a closer look). */
+    quoteOccurrences: integer('quote_occurrences').notNull().default(0),
+    normalizationVersion: integer('normalization_version').notNull(),
+    /** Duplicates of and conflicts with approved records (lib/ingest/compare.ts). */
+    findings: jsonb('findings')
+      .$type<Finding[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    validationErrors: text('validation_errors')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    status: text('status').notNull().default('pending'),
+    reviewerNotes: text('reviewer_notes'),
+    /** Plain text user id (no foreign key into neon_auth). */
+    reviewedBy: text('reviewed_by'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    /** The public record this candidate became, once promoted. */
+    promotedRecordId: uuid('promoted_record_id'),
+    promotedSlug: text('promoted_slug'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('extraction_candidates_run_idx').on(t.runId),
+    index('extraction_candidates_status_idx').on(t.status),
+    check('extraction_candidates_kind_check', oneOf('kind', CANDIDATE_KINDS)),
+    check('extraction_candidates_status_check', oneOf('status', CANDIDATE_STATUSES)),
+    check(
+      'extraction_candidates_span',
+      sql`(${t.passageVerified} AND ${t.charStart} >= 0 AND ${t.charEnd} > ${t.charStart} AND ${t.quoteOccurrences} > 0) OR (NOT ${t.passageVerified} AND ${t.charStart} IS NULL AND ${t.charEnd} IS NULL AND ${t.quoteOccurrences} = 0)`
+    ),
+    check('extraction_candidates_findings_array', sql`jsonb_typeof(${t.findings}) = 'array'`),
+    // Only a verified, valid candidate can be approved, and only an approved one promoted.
+    check(
+      'extraction_candidates_approvable',
+      sql`${t.status} <> 'approved' OR (${t.passageVerified} AND ${t.payload} IS NOT NULL AND cardinality(${t.validationErrors}) = 0)`
+    ),
+    check(
+      'extraction_candidates_promoted_when_approved',
+      sql`(${t.promotedRecordId} IS NULL AND ${t.promotedSlug} IS NULL) OR ${t.status} = 'approved'`
+    ),
+    check(
+      'extraction_candidates_promoted_slug_format',
+      sql`${t.promotedSlug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`
+    ),
+    check(
+      'extraction_candidates_reviewed',
+      sql`${t.status} = 'pending' OR (${t.reviewedBy} IS NOT NULL AND ${t.reviewedAt} IS NOT NULL)`
+    ),
   ]
 );

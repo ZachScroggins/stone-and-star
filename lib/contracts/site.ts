@@ -90,7 +90,7 @@ export const MEASUREMENT_PROPERTIES = {
 } as const;
 export type MeasurementProperty = keyof typeof MEASUREMENT_PROPERTIES;
 
-const MeasurementPropertyKey = z.enum(
+export const MeasurementPropertyKey = z.enum(
   Object.keys(MEASUREMENT_PROPERTIES) as [MeasurementProperty, ...MeasurementProperty[]]
 );
 

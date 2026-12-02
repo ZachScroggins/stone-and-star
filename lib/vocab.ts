@@ -33,6 +33,12 @@ export const ASSET_KINDS = ['procedural', 'gltf', 'splat'] as const;
 export const TARGET_KINDS = ['sun', 'moon', 'star', 'planet'] as const;
 export const CANDIDATE_STATUSES = ['pending', 'approved', 'rejected', 'superseded'] as const;
 export const CANDIDATE_KINDS = ['measurement', 'event', 'claim', 'label'] as const;
+/** Where in a source a passage sits (ingestion candidates and evidence locators). */
+export const LOCATOR_KINDS = ['page', 'section', 'table', 'timestamp'] as const;
+/** What comparing a candidate with an existing record found. Conflicts keep both. */
+export const FINDING_TYPES = ['duplicate', 'conflict'] as const;
+/** Which model path an ingestion run used: the owner's Claude Code login or the API. */
+export const INGEST_PROVIDERS = ['local', 'api'] as const;
 /** Which side of a contested question a claim sits on (the Views tab's two columns). */
 export const VIEW_SIDES = ['mainstream', 'alternative'] as const;
 export const PROPONENT_KINDS = ['person', 'institution'] as const;
@@ -54,3 +60,8 @@ export type DatePrecision = (typeof DATE_PRECISIONS)[number];
 export type AlignmentKind = (typeof ALIGNMENT_KINDS)[number];
 export type ModelRole = (typeof MODEL_ROLES)[number];
 export type KeySource = (typeof KEY_SOURCES)[number];
+export type CandidateKind = (typeof CANDIDATE_KINDS)[number];
+export type CandidateStatus = (typeof CANDIDATE_STATUSES)[number];
+export type LocatorKind = (typeof LOCATOR_KINDS)[number];
+export type FindingType = (typeof FINDING_TYPES)[number];
+export type IngestProvider = (typeof INGEST_PROVIDERS)[number];
