@@ -30,6 +30,15 @@ export default function ReviewPage() {
   );
 }
 
+/** Only http(s) links: the snapshot URL comes from the ingest script's --url flag. */
+function isWebUrl(url: string): boolean {
+  try {
+    return ['http:', 'https:'].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
 
 async function ReviewQueue() {
@@ -73,7 +82,7 @@ function SourceGroup({ group }: { group: QueueGroup }) {
           <code className="font-mono">{group.sourceSlug}</code>, snapshot retrieved{' '}
           {dateFormat.format(group.retrievedAt)}, sha256 {group.contentHash.slice(0, 12)}.
           {group.sourceTitle ? null : ' Not registered in sources yet.'}
-          {group.url ? (
+          {group.url && isWebUrl(group.url) ? (
             <>
               {' '}
               <a

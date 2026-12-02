@@ -11,7 +11,7 @@ import { fromBce } from '@/lib/years';
 
 import type { ExistingRecords } from './compare';
 import { buildExtractionPrompt, processExtraction, summarize } from './extract';
-import { numbersIn } from './normalize';
+import { convertStated, numbersIn } from './normalize';
 
 // SYNTHETIC FIXTURES. The passage, slugs and model output below are invented to
 // exercise normalization, verification and comparison. Nothing here is a real
@@ -143,6 +143,45 @@ describe('processExtraction', () => {
     expect(c.validationErrors).toContain('The start year 2010 does not appear in the quote');
   });
 
+  it('flags an era the quote does not support', () => {
+    const [ce] = run({ events: [event({ startEra: 'CE', endEra: 'CE' })] });
+    expect(ce.payload).toBeNull();
+    expect(ce.validationErrors).toContain(
+      'The start year 2000 is given as CE, but the quote dates it BCE'
+    );
+
+    const text = 'SYNTHETIC. The synthetic gate was rebuilt in 1990 and again in 2000 AD.';
+    const quote = 'The synthetic gate was rebuilt in 1990 and again in 2000 AD.';
+    const [bce] = processExtraction(
+      { ...empty, events: [event({ quote, startYear: 1990, endYear: 1990, endEra: 'BCE' })] },
+      { text, context, existing }
+    );
+    expect(bce.validationErrors).toEqual([
+      'The start year 1990 is given as BCE, but the quote has no BCE or BC',
+      'The end year 1990 is given as BCE, but the quote has no BCE or BC',
+    ]);
+    const [ok] = processExtraction(
+      {
+        ...empty,
+        events: [event({ quote, startYear: 2000, startEra: 'CE', endYear: 2000, endEra: 'CE' })],
+      },
+      { text, context, existing }
+    );
+    expect(ok.validationErrors).toEqual([]);
+  });
+
+  it('accepts the usual BCE spellings', () => {
+    for (const era of ['BC', 'B.C.', 'B.C.E.', 'BCE']) {
+      const text = `SYNTHETIC. Work stopped there in 1990 ${era} for good.`;
+      const quote = `Work stopped there in 1990 ${era} for good.`;
+      const [c] = processExtraction(
+        { ...empty, events: [event({ quote, startYear: 1990, endYear: 1990 })] },
+        { text, context, existing }
+      );
+      expect(c.validationErrors, era).toEqual([]);
+    }
+  });
+
   it('flags a range that ends before it starts', () => {
     const [c] = run({ events: [event({ startYear: 1990, endYear: 2000 })] });
     expect(c.payload).toBeNull();
@@ -213,6 +252,18 @@ describe('processExtraction', () => {
 describe('numbersIn', () => {
   it('reads plain, decimal and comma-grouped numbers', () => {
     expect(numbersIn('146.6 m, 2,560 BCE and 43200 too')).toEqual([146.6, 2560, 43200]);
+  });
+
+  it('converts stated values without floating-point noise', () => {
+    expect(convertStated(115, 0.01)).toBe(1.15);
+    expect(convertStated(755.75, 0.3048)).toBe(230.3526);
+    expect(convertStated(481, 0.3048)).toBe(146.6088);
+    expect(convertStated(2.3, 1000)).toBe(2300);
+    expect(convertStated(51.84, 1)).toBe(51.84);
+  });
+
+  it('skips numbers written against superscripts, fractions or circled numbers', () => {
+    expect(numbersIn('10² units, 3½ units, 5① and 7 plain')).toEqual([7]);
   });
 });
 

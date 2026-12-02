@@ -192,6 +192,22 @@ describe('verifyQuote', () => {
     expect('x'.repeat(MIN_QUOTE_LENGTH - 1).length).toBeLessThan(MIN_QUOTE_LENGTH);
   });
 
+  it('does not turn superscripts, fractions or circled numbers into digits', () => {
+    // NFKC would read "10²" as "102" and "3½" as "31⁄2", so a quote with a changed
+    // number would verify. Those characters keep their own form (NFC only).
+    const source = 'SYNTHETIC. The court covered 10² square units and the wall was 3½ units high.';
+    expect(normalizePassage('10² and 3½ and ①')).toBe('10² and 3½ and ①');
+    expect(verifyQuote('The court covered 102 square units', source).verified).toBe(false);
+    expect(verifyQuote('the wall was 31/2 units high', source).verified).toBe(false);
+    expect(verifyQuote('the wall was 31⁄2 units high', source).verified).toBe(false);
+    // A number running into one of them is not a whole number either.
+    expect(verifyQuote('The court covered 10', source).verified).toBe(false);
+    expectSpan('The court covered 10² square units', source);
+    // Fullwidth digits are decimal digits, so NFKC still folds them.
+    expect(normalizePassage('ＮＯ．１２')).toBe('NO.12');
+    expect(NORMALIZATION_VERSION).toBe(2);
+  });
+
   it('rejects a quote longer than the source', () => {
     expect(verifyQuote(`${SOURCE} And more.`, SOURCE).verified).toBe(false);
   });

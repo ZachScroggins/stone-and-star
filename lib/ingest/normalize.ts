@@ -35,16 +35,63 @@ export type Normalized = { candidate: CandidateCore | null; errors: string[] };
 
 /**
  * Numbers written in a passage: "146.6", "2,560" and "2560" all count; "2 560" (a
- * thin-space separator) reads as two numbers, so it fails safe.
+ * thin-space separator) reads as two numbers, so it fails safe. A number written
+ * against another numeric character ("3½", "10²", "5①") is skipped: its digits alone
+ * aren't the stated value.
  */
 export function numbersIn(passage: string): number[] {
   const text = normalizePassage(passage);
-  return [...text.matchAll(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g)].map((m) =>
-    Number(m[0].replaceAll(',', ''))
-  );
+  const numeric = /\p{N}/u;
+  return [...text.matchAll(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g)]
+    .filter((m) => {
+      const before = text.slice(0, m.index).at(-1) ?? '';
+      const after = text.charAt(m.index + m[0].length);
+      return !numeric.test(before) && !numeric.test(after);
+    })
+    .map((m) => Number(m[0].replaceAll(',', '')));
 }
 
 const statedIn = (quote: string, n: number) => numbersIn(quote).includes(n);
+
+/** Decimal places in a number's shortest form ("146.6" has 1, "1e-7" has 7). */
+function decimalPlaces(n: number): number {
+  const [mantissa, exponent] = String(n).split('e');
+  const places = mantissa.split('.')[1]?.length ?? 0;
+  return Math.max(0, places - Number(exponent ?? 0));
+}
+
+/**
+ * A stated value times an exact unit factor, without binary floating-point noise:
+ * 115 cm is 1.15 m, not 1.1500000000000001. Both are decimals, so the product has at
+ * most the sum of their decimal places.
+ */
+export function convertStated(value: number, factor: number): number {
+  const places = decimalPlaces(value) + decimalPlaces(factor);
+  return places > 20 ? value * factor : Number((value * factor).toFixed(places));
+}
+
+/** "BCE", "BC", "B.C.", "B.C.E." (not inside a word). */
+const BCE_MARK = /(?<![\p{L}\p{N}.])B\.? ?C\.?(?: ?E\.?)?(?!\p{L})/u;
+/** "CE", "C.E.", "AD", "A.D." (not inside a word, and not the "C.E." of "B.C.E."). */
+const CE_MARK = /(?<![\p{L}\p{N}.])(?:C\.? ?E\.?|A\.? ?D\.?)(?!\p{L})/u;
+
+/**
+ * Whether the quote supports the era the model gave: a BCE year needs a BCE marker
+ * in the quote; a CE year can't come from a quote that marks BCE and never CE. An era
+ * slip moves a date by thousands of years and passes every other check, so it is an
+ * error, not a guess.
+ */
+function eraError(label: string, y: StatedYear, quote: string): string | null {
+  const text = normalizePassage(quote);
+  const bce = BCE_MARK.test(text);
+  if (y.era === 'BCE' && !bce) {
+    return `The ${label} year ${y.year} is given as BCE, but the quote has no BCE or BC`;
+  }
+  if (y.era === 'CE' && bce && !CE_MARK.test(text)) {
+    return `The ${label} year ${y.year} is given as CE, but the quote dates it BCE`;
+  }
+  return null;
+}
 
 const toAstronomical = (y: StatedYear) => (y.era === 'BCE' ? fromBce(y.year) : fromCe(y.year));
 
@@ -76,8 +123,10 @@ function measurement(item: ExtractedMeasurement, ctx: NormalizeContext): Normali
     structureSlug: item.structureSlug,
     property: item.property,
     condition: item.condition,
-    value: item.statedValue * unit.factor,
-    ...(item.statedUncertainty !== null && { uncertainty: item.statedUncertainty * unit.factor }),
+    value: convertStated(item.statedValue, unit.factor),
+    ...(item.statedUncertainty !== null && {
+      uncertainty: convertStated(item.statedUncertainty, unit.factor),
+    }),
     ...(item.method?.trim() && { method: item.method.trim() }),
     stated: {
       value: item.statedValue,
@@ -104,6 +153,9 @@ function event(item: ExtractedEvent, ctx: NormalizeContext): Normalized {
       errors.push(`The ${label} year ${y.year} is not a calendar year`);
     } else if (!statedIn(item.quote, y.year)) {
       errors.push(`The ${label} year ${y.year} does not appear in the quote`);
+    } else {
+      const era = eraError(label, y, item.quote);
+      if (era) errors.push(era);
     }
   }
   if (errors.length > 0) return { candidate: null, errors };

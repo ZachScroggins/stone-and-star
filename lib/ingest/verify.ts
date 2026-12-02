@@ -8,6 +8,10 @@ import type { Verification } from '@/lib/contracts/ingestion';
 //
 //   1. Unicode NFKC, applied to each base character together with its combining
 //      marks (so "e" + U+0301 matches "é"; ligatures like "ﬁ" become "fi").
+//      Except: a character that is not itself a decimal digit but whose NFKC form
+//      contains one (superscripts "²", fractions "½", circled "①", "㎡") only gets
+//      NFC. NFKC would read "3½" as "31⁄2" and "10²" as "102", so a quote with a
+//      changed number would verify.
 //   2. Removed: soft hyphen (U+00AD), zero-width space (U+200B), word joiner
 //      (U+2060) and byte-order mark (U+FEFF).
 //   3. Curly single quotes and apostrophes ‘ ’ ‚ ‛ become ', curly double quotes
@@ -27,7 +31,8 @@ import type { Verification } from '@/lib/contracts/ingestion';
 // indices: `text.slice(charStart, charEnd)` is the passage as stored.
 
 /** Bump when the normalization rules change, so stored results say which rules applied. */
-export const NORMALIZATION_VERSION = 1;
+// v2: no NFKC for characters that would turn into digits (rule 1).
+export const NORMALIZATION_VERSION = 2;
 export const MIN_QUOTE_LENGTH = 12;
 
 const REMOVED = /[­​⁠﻿]/gu;
@@ -47,9 +52,14 @@ export interface NormalizedText {
   ends: number[];
 }
 
+/** NFKC, unless it would make digits out of a character that isn't one (rule 1). */
+function compatibilityFold(s: string): string {
+  const nfkc = s.normalize('NFKC');
+  return DIGIT.test(nfkc) && !DIGIT.test(s) ? s.normalize('NFC') : nfkc;
+}
+
 function fold(s: string): string {
-  return s
-    .normalize('NFKC')
+  return compatibilityFold(s)
     .replace(SINGLE_QUOTES, "'")
     .replace(DOUBLE_QUOTES, '"')
     .replace(DASHES, '-');

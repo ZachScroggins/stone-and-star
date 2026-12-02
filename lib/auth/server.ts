@@ -2,6 +2,7 @@ import 'server-only';
 
 import { createNeonAuth } from '@neon/auth/next/server';
 import { notFound } from 'next/navigation';
+import { connection } from 'next/server';
 
 import { isAdminId } from './admin';
 
@@ -39,6 +40,9 @@ export async function getAdminUser() {
  * and server action; proxy.ts is only the first line.
  */
 export async function requireAdmin() {
+  // Request time only: during a prerender this stops here, instead of Neon Auth
+  // catching (and logging) the prerender's rejected cookies() call.
+  await connection();
   const user = await getAdminUser();
   if (!user) notFound();
   return user;
