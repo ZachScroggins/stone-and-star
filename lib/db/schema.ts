@@ -685,6 +685,8 @@ export const extractionCandidates = pgTable(
     /** The public record this candidate became, once promoted. */
     promotedRecordId: uuid('promoted_record_id'),
     promotedSlug: text('promoted_slug'),
+    /** The evidence row promotion created for this candidate's passage. */
+    promotedEvidenceId: uuid('promoted_evidence_id').references(() => evidence.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -708,6 +710,10 @@ export const extractionCandidates = pgTable(
       sql`(${t.promotedRecordId} IS NULL AND ${t.promotedSlug} IS NULL) OR ${t.status} = 'approved'`
     ),
     check(
+      'extraction_candidates_evidence_when_promoted',
+      sql`${t.promotedEvidenceId} IS NULL OR ${t.promotedRecordId} IS NOT NULL`
+    ),
+    check(
       'extraction_candidates_promoted_slug_format',
       sql`${t.promotedSlug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`
     ),
@@ -715,5 +721,42 @@ export const extractionCandidates = pgTable(
       'extraction_candidates_reviewed',
       sql`${t.status} = 'pending' OR (${t.reviewedBy} IS NOT NULL AND ${t.reviewedAt} IS NOT NULL)`
     ),
+  ]
+);
+
+/**
+ * Claim label history (planning handoff, section 5): every reception and basis a
+ * claim has had, who set it, when, and the evidence cited as its basis. The current
+ * pair also sits on `claims`; a new row here is written with every change. Rows come
+ * from approved label candidates (with evidence) or from a reviewer choosing a new
+ * claim's reception at promotion (no cited basis yet, so `evidence_id` is null).
+ */
+export const claimLabels = pgTable(
+  'claim_labels',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    claimId: uuid('claim_id')
+      .notNull()
+      .references(() => claims.id, { onDelete: 'cascade' }),
+    reception: text('reception').notNull(),
+    basis: text('basis').notNull(),
+    /** The labels this row replaced; null for a claim's first label. */
+    previousReception: text('previous_reception'),
+    previousBasis: text('previous_basis'),
+    /** The cited basis: a passage stating where the claim stands. */
+    evidenceId: uuid('evidence_id').references(() => evidence.id),
+    /** Plain text user id (no foreign key into neon_auth). */
+    setBy: text('set_by').notNull(),
+    setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The review candidate this label came from, if any. */
+    candidateId: uuid('candidate_id').references(() => extractionCandidates.id),
+    note: text('note'),
+  },
+  (t) => [
+    index('claim_labels_claim_idx').on(t.claimId, t.setAt),
+    check('claim_labels_reception_check', oneOf('reception', RECEPTION)),
+    check('claim_labels_basis_check', oneOf('basis', BASIS)),
+    check('claim_labels_previous_reception_check', oneOf('previous_reception', RECEPTION)),
+    check('claim_labels_previous_basis_check', oneOf('previous_basis', BASIS)),
   ]
 );

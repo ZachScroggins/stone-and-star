@@ -1,6 +1,9 @@
 import 'server-only';
 
 import { createNeonAuth } from '@neon/auth/next/server';
+import { notFound } from 'next/navigation';
+
+import { isAdminId } from './admin';
 
 // Neon Auth (Managed Better Auth). Users and sessions live in the `neon_auth`
 // schema; the app keeps its own bans, guest passes and usage in its own tables.
@@ -22,4 +25,21 @@ export const auth = createNeonAuth({
 export async function getCurrentUser() {
   const { data: session } = await auth.getSession();
   return session?.user ?? null;
+}
+
+/** The signed-in user when they are listed in ADMIN_USER_IDS, else null. */
+export async function getAdminUser() {
+  const user = await getCurrentUser();
+  return user && isAdminId(user.id) ? user : null;
+}
+
+/**
+ * The admin user, or a 404 for everyone else (signed out or not listed), so admin
+ * routes don't reveal that they exist. Call it in every admin page, route handler
+ * and server action; proxy.ts is only the first line.
+ */
+export async function requireAdmin() {
+  const user = await getAdminUser();
+  if (!user) notFound();
+  return user;
 }
