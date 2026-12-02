@@ -8,7 +8,7 @@
 // links of the claims and events seeded here are pruned to match the mock.
 // Every record is parsed through its Zod contract first (mockRecords) and keeps its
 // `unverified` flag. Apply the migrations first (npm run db:migrate). For production
-// the owner runs it with --env-file=.env.local after migrating.
+// the owner runs it with --env-file=.env.local --production after migrating.
 import { Pool } from '@neondatabase/serverless';
 import { and, eq, getTableColumns, inArray, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/neon-serverless';
@@ -17,6 +17,7 @@ import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { MEASUREMENT_PROPERTIES } from '../lib/contracts/site';
 import { mockRecords as m } from '../lib/data/mock';
 import * as t from '../lib/db/schema';
+import { assertWritableDatabase } from '../lib/db/target';
 
 const envUrl = process.env.NEON_DATABASE_URL_UNPOOLED ?? process.env.NEON_DATABASE_URL;
 if (!envUrl) {
@@ -24,6 +25,7 @@ if (!envUrl) {
   process.exit(1);
 }
 
+assertWritableDatabase();
 const url: string = envUrl;
 const pool = new Pool({ connectionString: url });
 const db = drizzle({ client: pool, schema: t });

@@ -44,6 +44,7 @@ import { mockSiteData } from '../lib/data/mock';
 import { createNeonSiteData } from '../lib/data/neon-core';
 import type { SiteData } from '../lib/data/types';
 import * as schema from '../lib/db/schema';
+import { assertWritableDatabase } from '../lib/db/target';
 import type { ExistingRecords } from '../lib/ingest/compare';
 import {
   type ExtractionCallOptions,
@@ -69,6 +70,7 @@ const { positionals, values } = parseArgs({
     'retrieved-at': { type: 'string' },
     url: { type: 'string' },
     note: { type: 'string' },
+    production: { type: 'boolean', default: false },
   },
 });
 
@@ -161,6 +163,7 @@ async function main() {
   const url = process.env.NEON_DATABASE_URL;
   if (!url && !dryRun)
     fail('NEON_DATABASE_URL is not set. Pass --env-file=.env.development.local.');
+  if (url && !dryRun) assertWritableDatabase();
   const data = url ? createNeonSiteData(drizzleHttp({ client: neon(url), schema })) : mockSiteData;
   if (!url) console.log('NEON_DATABASE_URL is not set: comparing against the mock data.');
   const { structures, claims, existing } = await loadExisting(data, siteSlug.data);

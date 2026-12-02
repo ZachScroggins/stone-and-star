@@ -4,7 +4,7 @@
 //   npx tsx --env-file=.env.development.local scripts/guest-pass.ts list
 //   npx tsx --env-file=.env.development.local scripts/guest-pass.ts revoke <id>
 //
-// Use --env-file=.env.local for production (the main Neon branch). The link is shown
+// For production (the main Neon branch) use --env-file=.env.local and add --production. The link is shown
 // once; the database keeps only the token's hash.
 import { parseArgs } from 'node:util';
 
@@ -13,6 +13,7 @@ import { desc, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/neon-http';
 
 import * as schema from '../lib/db/schema';
+import { assertWritableDatabase } from '../lib/db/target';
 import { generateGuestToken, hashGuestToken } from '../lib/guest';
 
 const url = process.env.NEON_DATABASE_URL;
@@ -30,6 +31,7 @@ const { positionals, values } = parseArgs({
     requests: { type: 'string', default: '30' },
     tokens: { type: 'string', default: '300000' },
     origin: { type: 'string', default: 'http://127.0.0.1:3000' },
+    production: { type: 'boolean', default: false },
   },
 });
 
@@ -41,6 +43,7 @@ const positiveInt = (name: string, value: string) => {
 
 async function main() {
   const [command, arg] = positionals;
+  if (command === 'create' || command === 'revoke') assertWritableDatabase();
   if (command === 'create') {
     if (!values.label) throw new Error('--label is required (who the pass is for)');
     const token = generateGuestToken();
