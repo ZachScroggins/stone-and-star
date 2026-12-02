@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { MEASUREMENT_CONDITIONS } from '@/lib/vocab';
+import { ANCHOR_KINDS, MEASUREMENT_CONDITIONS, SITE_THEMES } from '@/lib/vocab';
 
 // Hand-written data contracts (not derived from tables). The mock data, the UI and,
 // later, tools import these. Bump the schema version for breaking changes; prefer
@@ -41,7 +41,7 @@ export const Coordinates = z.object({
   elevationM: z.number().optional(),
 });
 
-export const SITE_THEMES = ['neutral', 'egypt'] as const;
+export { SITE_THEMES };
 
 export const Site = Provenance.extend({
   slug: Slug,
@@ -63,7 +63,7 @@ export const Structure = Provenance.extend({
 }).superRefine(requireEvidenceWhenVerified);
 export type Structure = z.infer<typeof Structure>;
 
-export const ANCHOR_KINDS = ['structure-center', 'corner', 'viewpoint', 'marker'] as const;
+export { ANCHOR_KINDS };
 
 /**
  * A named geographic point. Overlays, camera targets and generated models attach
@@ -90,7 +90,7 @@ export const MEASUREMENT_PROPERTIES = {
 } as const;
 export type MeasurementProperty = keyof typeof MEASUREMENT_PROPERTIES;
 
-const MeasurementPropertyKey = z.enum(
+export const MeasurementPropertyKey = z.enum(
   Object.keys(MEASUREMENT_PROPERTIES) as [MeasurementProperty, ...MeasurementProperty[]]
 );
 

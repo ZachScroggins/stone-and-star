@@ -5,13 +5,11 @@ import type { LanguageModel, streamText, ToolSet } from 'ai';
 
 import type { KeySource, ModelRole } from '@/lib/vocab';
 
-type ProviderOptions = NonNullable<Parameters<typeof streamText>[0]['providerOptions']>;
+import { MODEL_IDS } from './model-ids';
 
-/** Pinned model IDs (Anthropic docs, 2026-11). Change them here only. */
-export const MODEL_IDS: Record<ModelRole, string> = {
-  chat: 'claude-sonnet-5-5',
-  guard: 'claude-haiku-5-5',
-};
+export { MODEL_IDS };
+
+type ProviderOptions = NonNullable<Parameters<typeof streamText>[0]['providerOptions']>;
 
 const MAX_OUTPUT_TOKENS: Record<ModelRole, number> = { chat: 2000, guard: 256 };
 

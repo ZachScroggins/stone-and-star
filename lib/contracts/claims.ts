@@ -20,6 +20,33 @@ export const Source = Provenance.extend({
 }).superRefine(requireEvidenceWhenVerified);
 export type Source = z.infer<typeof Source>;
 
+/**
+ * A verbatim passage, or a short timestamped quote, within a source. Records cite
+ * these by slug in `evidenceIds`. `passageVerified` is set by code that finds the
+ * text verbatim in the stored source text or snapshot, never by hand.
+ */
+export const Evidence = z
+  .object({
+    slug: Slug,
+    sourceSlug: Slug,
+    text: z.string().min(1),
+    /** Page, section, table or timestamp, e.g. "p. 112", "01:23:45". */
+    locator: z.string().min(1),
+    /** Character span of the passage in the stored source text, when there is one. */
+    charStart: z.number().int().nonnegative().optional(),
+    charEnd: z.number().int().positive().optional(),
+    passageVerified: z.boolean().default(false),
+  })
+  .refine((e) => (e.charStart === undefined) === (e.charEnd === undefined), {
+    message: 'A character span needs both a start and an end',
+    path: ['charEnd'],
+  })
+  .refine((e) => e.charStart === undefined || (e.charEnd ?? 0) > e.charStart, {
+    message: 'charEnd must be after charStart',
+    path: ['charEnd'],
+  });
+export type Evidence = z.infer<typeof Evidence>;
+
 /** A person or institution who argues claims. Modelled individually, never as a camp. */
 export const Proponent = Provenance.extend({
   slug: Slug,
