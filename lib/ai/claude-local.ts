@@ -4,9 +4,13 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { claudeCode } from 'ai-sdk-provider-claude-code';
+import type { ToolSet } from 'ai';
+import { claudeCode, createAiSdkMcpServer } from 'ai-sdk-provider-claude-code';
 
+import { TOOL_NAMES } from '@/lib/contracts/tools';
 import type { ModelRole } from '@/lib/vocab';
+
+import { mcpToolName, TOOL_SERVER_NAME } from './tools';
 
 // OWNER-ONLY, DEVELOPMENT-ONLY. Runs Claude Code on the owner's own subscription so
 // the site can be tried locally without API cost. Anthropic's terms do not allow
@@ -23,19 +27,33 @@ if (process.env.NODE_ENV !== 'development') {
 const NEUTRAL_CWD = join(tmpdir(), 'stone-and-star-guide');
 mkdirSync(NEUTRAL_CWD, { recursive: true });
 
-export function localClaudeModel(role: ModelRole, systemPrompt: string) {
+/** Tool turns plus the final answer; matches the API path's step limit. */
+export const LOCAL_MAX_TURNS = 6;
+
+export function localClaudeModel(role: ModelRole, systemPrompt: string, tools?: ToolSet) {
+  const appTools = tools && Object.keys(tools).length > 0;
   return claudeCode(role === 'chat' ? 'sonnet' : 'haiku', {
     systemPrompt,
     cwd: NEUTRAL_CWD,
     // Load no user, project or local settings, hooks, skills or MCP servers.
     settingSources: [],
-    // Disable every built-in tool (Bash, Read, Write, Edit, WebFetch, ...). App MCP
-    // tools get allow-listed here in milestone 5.
+    // Disable every built-in tool (Bash, Read, Write, Edit, WebFetch, ...). The only
+    // tools are the app's own, served in-process and allow-listed by exact name.
     tools: [],
-    allowedTools: [],
+    ...(appTools
+      ? {
+          mcpServers: {
+            [TOOL_SERVER_NAME]: createAiSdkMcpServer(
+              TOOL_SERVER_NAME,
+              tools as Parameters<typeof createAiSdkMcpServer>[1]
+            ),
+          },
+          allowedTools: TOOL_NAMES.filter((n) => n in tools).map(mcpToolName),
+        }
+      : { allowedTools: [] }),
     permissionMode: 'dontAsk',
     permissionPrompts: 'none',
-    maxTurns: 1,
+    maxTurns: appTools ? LOCAL_MAX_TURNS : 1,
     persistSession: false,
     // Visitor text is sent as written: no @file expansion or slash commands.
     verbatimPrompts: true,

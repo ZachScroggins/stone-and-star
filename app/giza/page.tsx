@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { BareChat } from '@/components/chat/bare-chat';
 import { GizaExplorerLoader } from '@/components/scene/giza-explorer-loader';
 import { SiteFooter, SiteHeader } from '@/components/site-chrome';
 import { isLocalClaudeEnabled } from '@/lib/ai/models';
@@ -11,7 +10,7 @@ import { getPanelData } from '@/lib/data/panel';
 export const metadata: Metadata = { title: 'Giza' };
 
 // The full-page scene comes first; its info panel holds the measurements, timeline and
-// views. The bare chat stays below the scene until the chat bar gets the guide (M5).
+// views, and its chat bar holds the guide.
 export default async function GizaPage() {
   const data = getSiteData();
   const site = await data.getSite('giza');
@@ -33,6 +32,7 @@ export default async function GizaPage() {
           anchors={anchors}
           measurements={panel.measurements}
           panel={panel}
+          localModel={isLocalClaudeEnabled()}
         />
       </div>
 
@@ -52,10 +52,6 @@ export default async function GizaPage() {
               checked against a source yet, so don’t cite them.
             </p>
           ) : null}
-        </div>
-
-        <div className="mt-12 max-w-2xl">
-          <BareChat localModel={isLocalClaudeEnabled()} />
         </div>
 
         <section

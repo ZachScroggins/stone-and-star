@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { createAnthropic, type AnthropicLanguageModelOptions } from '@ai-sdk/anthropic';
-import type { LanguageModel, streamText } from 'ai';
+import type { LanguageModel, streamText, ToolSet } from 'ai';
 
 import type { KeySource, ModelRole } from '@/lib/vocab';
 
@@ -45,10 +45,20 @@ export function isLocalClaudeEnabled(): boolean {
   return process.env.NODE_ENV === 'development' && process.env.MODEL_PROVIDER === 'claude-local';
 }
 
-/** Every model call goes through here. */
+/**
+ * Every model call goes through here. `apiKey` is the visitor's own key, or the
+ * owner's key for a guest pass (`keySource: 'guest'`). On the local path, `tools`
+ * become an in-process MCP server (the provider ignores AI SDK tools); on the API
+ * path pass them to `streamText` instead.
+ */
 export async function getModel(
   role: ModelRole,
-  opts: { apiKey?: string; system: string }
+  opts: {
+    apiKey?: string;
+    keySource?: Exclude<KeySource, 'dev_local'>;
+    system: string;
+    tools?: ToolSet;
+  }
 ): Promise<ResolvedModel> {
   if (process.env.NODE_ENV === 'development') {
     if (process.env.MODEL_PROVIDER === 'claude-local') {
@@ -56,7 +66,7 @@ export async function getModel(
       // The provider folds a `system` call option into the user prompt, so the
       // local path sets its own system prompt instead.
       return {
-        model: localClaudeModel(role, opts.system),
+        model: localClaudeModel(role, opts.system, opts.tools),
         keySource: 'dev_local',
         callOptions: {},
       };
@@ -68,7 +78,7 @@ export async function getModel(
   }
   return {
     model: createAnthropic({ apiKey: opts.apiKey })(MODEL_IDS[role]),
-    keySource: 'byok_anthropic',
+    keySource: opts.keySource ?? 'byok_anthropic',
     callOptions: {
       system: opts.system,
       maxOutputTokens: MAX_OUTPUT_TOKENS[role],
