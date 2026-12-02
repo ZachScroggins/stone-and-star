@@ -12,7 +12,10 @@ import * as schema from './schema';
 function connect() {
   const url = process.env.NEON_DATABASE_URL;
   if (!url) throw new Error('NEON_DATABASE_URL is not set. Run `vercel env pull .env.local`.');
-  return drizzle({ client: neon(url), schema });
+  // `no-store`: Next's fetch cache would otherwise keep neon-http's POST /sql responses
+  // (even across builds and deploys), serving stale rows under a fresh 'use cache'
+  // entry. Caching belongs to the 'use cache' scopes that call this (lib/data/neon.ts).
+  return drizzle({ client: neon(url, { fetchOptions: { cache: 'no-store' } }), schema });
 }
 
 let db: ReturnType<typeof connect> | undefined;

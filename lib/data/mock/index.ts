@@ -183,14 +183,21 @@ export const mockSiteData: SiteData = {
   },
 };
 
-/** Synchronous access for build scripts (model generator, terrain), which run outside Next. */
+/**
+ * Synchronous access for build scripts (model generator, terrain, content seed), which
+ * run outside Next. Every array is parsed through its contract and in authored order.
+ */
 export const mockRecords = {
   sites,
   structures,
   measurements,
   anchors,
-  claims,
+  sources,
+  proponents,
   questions,
+  claims,
   timeline,
   alignments,
+  references,
+  patterns,
 };

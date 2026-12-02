@@ -39,6 +39,9 @@ export const PROPONENT_KINDS = ['person', 'institution'] as const;
 /** How a structure axis is tested against the sky. */
 export const ALIGNMENT_KINDS = ['culmination', 'rising', 'setting'] as const;
 export const MERIDIAN_SIDES = ['north', 'south'] as const;
+/** Site themes: `[data-theme='<name>']` blocks in app/globals.css. */
+export const SITE_THEMES = ['neutral', 'egypt'] as const;
+export const ANCHOR_KINDS = ['structure-center', 'corner', 'viewpoint', 'marker'] as const;
 export const MODEL_ROLES = ['chat', 'guard'] as const;
 export const KEY_SOURCES = ['byok_anthropic', 'guest', 'dev_local'] as const;
 export const USAGE_KINDS = ['chat', 'guard', 'ingest'] as const;
