@@ -10,7 +10,6 @@ import type { Claim, Proponent } from '@/lib/contracts/claims';
 import {
   type ExplorerSettings,
   LENGTH_QUANTITIES,
-  type LengthQuantity,
   type NumericalPattern,
   type PatternTerm,
 } from '@/lib/contracts/coincidence';
@@ -28,21 +27,12 @@ import {
   TARGET_FAMILIES,
   testPattern,
 } from '@/lib/facts/coincidence';
-import { CONDITION_LABELS } from '@/lib/facts/format';
+import { CONDITION_LABELS, LENGTH_LABELS } from '@/lib/facts/format';
 import { formatRatio } from '@/lib/facts/ratio';
 import { cn } from '@/lib/utils';
 import type { MeasurementCondition } from '@/lib/vocab';
 
 import { ClaimLabels, PanelHeading, UnverifiedNote } from './labels';
-
-const LENGTH_LABELS: Record<LengthQuantity, string> = {
-  height: 'height',
-  'base-side-length': 'base side',
-  perimeter: 'perimeter',
-  'half-base': 'half base',
-  'base-diagonal': 'base diagonal',
-  'slant-height': 'slant height',
-};
 
 const PAIRING_LABELS: Record<Pairing, string> = {
   'reference-over-length': 'Constant ÷ length',

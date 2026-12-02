@@ -14,6 +14,7 @@ import type { Anchor, Measurement } from '@/lib/contracts/site';
 import type { PanelData } from '@/lib/data/panel';
 import { fromLocal, toLocal } from '@/lib/geo/local';
 import { modelManifestUrl, ModelManifestV1 } from '@/lib/models/manifest';
+import type { SceneAction } from '@/lib/scene/actions';
 import { useSceneStore } from '@/lib/scene/store';
 import { decodeHeights, GIZA_TERRAIN_URL, heightAt, TerrainV1 } from '@/lib/scene/terrain';
 import { sceneFromSearchParams, sceneToSearchParams } from '@/lib/scene/url';
@@ -39,6 +40,8 @@ export interface GizaExplorerProps {
   measurements: Measurement[];
   /** Everything the info panel shows. */
   panel: PanelData;
+  /** The dev-only local Claude Code model is on. */
+  localModel: boolean;
 }
 
 const isPhone = () => window.matchMedia('(max-width: 639px)').matches;
@@ -311,6 +314,31 @@ export default function GizaExplorer(props: GizaExplorerProps) {
     [props.panel]
   );
 
+  // Names for the guide's activity trace: anchors, structures by their centre anchor,
+  // and the sky targets the site's alignments name.
+  const names = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of props.anchors) {
+      map.set(a.slug, a.name);
+      if (a.structureSlug && a.kind === 'structure-center') map.set(a.structureSlug, a.name);
+    }
+    for (const a of props.panel.alignments) map.set(a.targetKey, a.targetName);
+    return (slug: string) => map.get(slug) ?? slug.replace(/^\w+:/, '').replaceAll('-', ' ');
+  }, [props.anchors, props.panel.alignments]);
+
+  // The guide's scene changes arrive checked by the server; apply them like UI input.
+  const onSceneActions = useCallback(
+    (actions: SceneAction[]) => {
+      for (const action of actions) dispatch(action);
+      // Make room to see the change, unless the guide opened a panel on purpose.
+      const opensPanel = actions.some((a) =>
+        ['openPanel', 'openExplorer', 'setExplorer'].includes(a.type)
+      );
+      if (!opensPanel) revealScene();
+    },
+    [dispatch, revealScene]
+  );
+
   const loadError = terrain.error ?? manifest.error ?? sky.error;
   const hasSurviving = manifest.data?.models.some((m) => m.condition === 'surviving') ?? false;
 
@@ -480,7 +508,7 @@ export default function GizaExplorer(props: GizaExplorerProps) {
             panel.size === 'full' && 'sm:left-104'
           )}
         >
-          <div className="grid gap-2 [grid-template-areas:'pad'_'chat'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end sm:gap-3 sm:[grid-template-areas:'chat_pad']">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-2 [grid-template-areas:'pad'_'chat'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end sm:gap-3 sm:[grid-template-areas:'chat_pad']">
             {state.view === 'sky' && placed ? (
               <WalkPad
                 sight={sight}
@@ -499,6 +527,9 @@ export default function GizaExplorer(props: GizaExplorerProps) {
               draft={chatDraft}
               onDraft={setChatDraft}
               quiet={panel.size === 'full'}
+              localModel={props.localModel}
+              names={names}
+              onSceneActions={onSceneActions}
               className="mx-auto max-w-xl [grid-area:chat]"
             />
           </div>

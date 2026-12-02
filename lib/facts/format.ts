@@ -1,3 +1,4 @@
+import type { LengthQuantity } from '@/lib/contracts/coincidence';
 import { MEASUREMENT_PROPERTIES, type Measurement } from '@/lib/contracts/site';
 import type { Basis, DatePrecision, Reception } from '@/lib/vocab';
 import { formatYear } from '@/lib/years';
@@ -7,6 +8,16 @@ export const CONDITION_LABELS: Record<Measurement['condition'], string> = {
   surviving: 'Surviving',
   reconstructed: 'Reconstructed',
   unspecified: 'Unspecified',
+};
+
+/** Lengths the coincidence explorer and the guide's ratio tool use, in running text. */
+export const LENGTH_LABELS: Record<LengthQuantity, string> = {
+  height: 'height',
+  'base-side-length': 'base side',
+  perimeter: 'perimeter',
+  'half-base': 'half base',
+  'base-diagonal': 'base diagonal',
+  'slant-height': 'slant height',
 };
 
 export function formatMeasurementValue(m: Pick<Measurement, 'property' | 'value'>) {

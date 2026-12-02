@@ -20,17 +20,23 @@ The planning handoff in the vault is the source of truth: scope, architecture, d
 
 **Default to `npm run dev:local` in development.** It runs the guide on the owner's Claude Code login, so testing chat costs nothing on the Anthropic API key. Use `npm run dev` (API path) only when a task needs the API path itself: checking `@ai-sdk/anthropic` behaviour, custom AI SDK tools (the local provider only takes MCP tools), visitor-key handling, or running evals.
 
-| Command             | What it does                                                             |
-| ------------------- | ------------------------------------------------------------------------ |
-| `npm run dev`       | Dev server on http://localhost:3000                                      |
-| `npm run dev:local` | Dev server on 127.0.0.1 with the guide on the owner's Claude Code login  |
-| `npm run build`     | Production build                                                         |
-| `npm run lint`      | ESLint, including Tailwind canonical-class checks (`better-tailwindcss`) |
-| `npm run typecheck` | `tsc --noEmit`                                                           |
-| `npm test`          | Vitest, single run                                                       |
-| `npm run format`    | ESLint layout fixes (canonical Tailwind classes), then Prettier          |
+| Command               | What it does                                                             |
+| --------------------- | ------------------------------------------------------------------------ |
+| `npm run dev`         | Dev server on http://localhost:3000                                      |
+| `npm run dev:local`   | Dev server on 127.0.0.1 with the guide on the owner's Claude Code login  |
+| `npm run build`       | Production build                                                         |
+| `npm run lint`        | ESLint, including Tailwind canonical-class checks (`better-tailwindcss`) |
+| `npm run typecheck`   | `tsc --noEmit`                                                           |
+| `npm test`            | Vitest, single run                                                       |
+| `npm run format`      | ESLint layout fixes (canonical Tailwind classes), then Prettier          |
+| `npm run db:generate` | Drizzle migration from `lib/db/schema.ts` into `drizzle/`                |
+| `npm run db:migrate`  | Apply migrations to the Neon dev branch (`.env.development.local`)       |
 
 Node 22 or later (`engines` in `package.json`; the Claude Code provider needs it). Use npm. Environment variables are listed in `.env.example`; copy it to `.env.local`.
+
+**Databases:** `.env.local` points at the **production** Neon branch (`main`). `.env.development.local` (gitignored, overrides it under `next dev`) points `NEON_DATABASE_URL` at the Neon dev branch `dev/claude`; auth still uses `main`'s Neon Auth. Never run migrations or scripts against `.env.local` without Zach: production migrations go to him as an exact command.
+
+**Guest passes** (invite links on the owner's `ANTHROPIC_API_KEY`, single use per browser, with a question and token budget): `npx tsx --env-file=.env.development.local scripts/guest-pass.ts create --label "<who>"` (also `list`, `revoke <id>`). The link is printed once.
 
 ## Where things live
 
@@ -50,9 +56,17 @@ Node 22 or later (`engines` in `package.json`; the Claude Code provider needs it
 | `lib/data/`                                                                | `SiteData` interface, `getSiteData()` (server-only), mock data in `mock/`                                                                                           |
 | `lib/ai/models.ts`                                                         | `getModel(role)`, pinned model IDs, provider options                                                                                                                |
 | `lib/ai/claude-local.ts`                                                   | The dev-only Claude Code provider and its lockdown                                                                                                                  |
-| `lib/ai/prompts.ts`                                                        | Guide system prompt                                                                                                                                                 |
+| `lib/ai/prompts.ts`                                                        | Guide and guard system prompts                                                                                                                                      |
+| `lib/contracts/tools.ts`                                                   | Tool input and output contracts (`TOOLS_SCHEMA_VERSION`)                                                                                                            |
+| `lib/ai/tools/`                                                            | Tool handlers over `SiteData` (`handlers.ts`, tested) and `buildTools()` (AI SDK tools; the local path bridges the same objects into an in-process MCP server)      |
+| `lib/ai/guard.ts`                                                          | Haiku guard step (on topic / injection), fails open                                                                                                                 |
+| `lib/ai/ui.ts`, `lib/ai/trace.ts`                                          | `GuideUIMessage`, tool-part normalizing (API and MCP parts), activity-trace wording                                                                                 |
+| `lib/access.ts`, `lib/guest.ts`                                            | Callers (user or guest pass), bans, rate limits and budgets, usage and tool-call logging; guest token helpers                                                       |
+| `lib/db/`, `drizzle/`, `drizzle.config.ts`                                 | Drizzle schema (guest invites, usage events, bans, tool calls), Neon HTTP client, migrations                                                                        |
+| `app/guest/[token]`, `app/api/guest`                                       | Redeem a guest link (httpOnly cookie); guest pass status and leave                                                                                                  |
+| `components/chat/`, `components/panel/chat-bar.tsx`                        | The guide: chat bar, answer card with activity trace and sources, access panel (sign in, key, guest)                                                                |
 | `lib/years.ts`                                                             | `fromBce()`, `fromCe()`, `formatYear()`                                                                                                                             |
-| `app/api/chat/route.ts`                                                    | Chat endpoint; requires a signed-in user                                                                                                                            |
+| `app/api/chat/route.ts`                                                    | Chat endpoint: signed-in user with a key, or a guest pass; guard, then tools                                                                                        |
 | `lib/auth/`                                                                | Neon Auth server (`auth`, `getCurrentUser`), browser client, `safeNextPath`                                                                                         |
 | `app/api/auth/[...path]`                                                   | Same-origin proxy to Neon Auth                                                                                                                                      |
 | `app/sign-in/`                                                             | Google and GitHub sign-in page (`?next=` return path)                                                                                                               |
@@ -69,7 +83,7 @@ Tests sit next to the code as `*.test.ts`.
 ## Stack and what each dependency is for
 
 - **App:** Next.js 16 (App Router), React 19, TypeScript strict. `next.config.ts` enables Cache Components, partial prefetching and the React Compiler (Rust compiler in Turbopack); read the Next docs on caching before writing data-fetching code.
-- **npm overrides:** `minimatch` is forced to 11 under `@typescript-eslint/typescript-estree` and `@ts-morph/common` to clear a DoS advisory; both only call `minimatch(path, pattern)`. Drop the overrides once those packages ship a patched version. The remaining `npm audit` findings (21 high, all from one picomatch ReDoS advisory, GHSA-fc5q-39xc-vjpf) have no patched picomatch yet (every release through 4.0.7 is affected; npm's `--force` fix only downgrades vitest, eslint-config-next and shadcn). picomatch arrives only through build and test tooling (vitest, vite, tinyglobby, eslint, the shadcn CLI and dotenvx), and the app never passes outside input to it as a glob pattern. Update picomatch once a patched version ships.
+- **npm overrides:** `minimatch` is forced to 11 under `@typescript-eslint/typescript-estree` and `@ts-morph/common` to clear a DoS advisory; both only call `minimatch(path, pattern)`. Drop the overrides once those packages ship a patched version. The remaining `npm audit` findings (21 high, all from one picomatch ReDoS advisory, GHSA-fc5q-39xc-vjpf) have no patched picomatch yet (every release through 4.0.7 is affected; npm's `--force` fix only downgrades vitest, eslint-config-next and shadcn). picomatch arrives only through build and test tooling (vitest, vite, tinyglobby, eslint, the shadcn CLI and dotenvx), and the app never passes outside input to it as a glob pattern. Update picomatch once a patched version ships. (As of 2026-12-01 `npm audit` no longer reports picomatch.) The remaining 4 moderate findings are one esbuild advisory (GHSA-67mh-4wv8-2f99, its dev server) reached only through `drizzle-kit`'s CLI, which never starts an esbuild server; npm's fix downgrades drizzle-kit to 0.18. Recheck when drizzle-kit updates.
 - **Held back on purpose** (as of 2026-11-17): `eslint` stays on 9 (the react, import and jsx-a11y plugins under `eslint-config-next` support eslint 9 at most); `typescript` stays on 6.0 (typescript-eslint supports `<6.1.0`; TypeScript 7 is the native port); `@types/node` stays on 22 to match `engines` (Node 22 or later). `npm ls` reports one invalid peer that comes from `@neon/auth` itself: it pins `@better-fetch/fetch` 1.3.2 while its `@better-auth/oauth-provider` wants 1.3.3. When updating, prefer `npm update <names>` over deleting the lockfile: a fresh resolve hoists `@neon/auth`'s exact `jose` 6.2.5 and `@supabase/auth-js`'s `tslib` 2.8.1 over the newer shared copies.
 - **UI:** Tailwind CSS 4, shadcn/ui (`base-nova` style on Base UI, `components.json`), lucide-react, next-themes. Use shadcn components and theme tokens; add components with `npx shadcn@latest add <name>`. The shadcn skill is in `.agents/skills/shadcn`.
 - **Forms and contracts:** Zod 4 (project-wide; required by the Claude Code provider), react-hook-form with `@hookform/resolvers`.
@@ -82,14 +96,14 @@ Tests sit next to the code as `*.test.ts`.
 - **Env vars:** the Vercel Neon integration prefixes everything with `NEON_` (`NEON_DATABASE_URL`, ...). Pull with `vercel env pull .env.local`.
 - **Astronomy:** long-term precession is a TypeScript port of ERFA's Vondrák et al. (2011) model (`lib/astro/erfa.ts`, valid ±200,000 years, tested against ERFA's own reference values). `astronomy-engine` supplies only the Sun and Moon ephemerides and season searches. The sky is set by local solar time, not clock time, so ΔT and short-range sidereal-time formulas never enter it.
 - **Build-time only:** `tsx` runs the scripts; `geotiff` reads the elevation tile.
-- **Not installed yet (on purpose):** Drizzle (when the schema settles or a Neon dev branch is needed).
+- **Database:** Drizzle ORM over `@neondatabase/serverless` (HTTP). `drizzle-kit` is dev-only. App tables use text + CHECK constraints from `vocab.ts`, never Postgres enums; `user_id` is plain text (guests are `guest:<pass id>`).
 
 ## Architecture rules (from the plan)
 
 - **Contracts first.** Shared Zod schemas define scene actions, tool inputs and outputs, data shapes and extraction payloads. UI, server, mock data and tools import them. Contracts are hand-written, not derived from tables, and versioned.
 - **Data access goes through an interface** (`SiteData`): mock implementation from typed, Zod-validated files first, Neon/Drizzle later. Placeholder data carries an `unverified` flag.
 - **All model access goes through `getModel(role)`** (roles `chat` = Sonnet, `guard` = Haiku). Pin exact model IDs from Anthropic's docs; don't hard-code them from memory.
-- **Local Claude Code path: owner only, development only.** Gate it three ways (`MODEL_PROVIDER=claude-local`, `NODE_ENV === 'development'`, and keep the module out of production bundles; check the build output). Disallow all built-in Claude Code tools, use a custom system prompt, run from a neutral working directory with no filesystem settings, and use the Node runtime. Never ship it or let it serve anyone else. Run it with `npm run dev:local` (binds to 127.0.0.1); the chat route also rejects non-localhost Host headers. The provider forwards `ANTHROPIC_*` env vars to the subprocess, so `claude-local.ts` strips `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` to keep it on the subscription. It ignores `maxOutputTokens`, and it folds a `system` call option into the user prompt, so it sets `systemPrompt` itself.
+- **Local Claude Code path: owner only, development only.** Gate it three ways (`MODEL_PROVIDER=claude-local`, `NODE_ENV === 'development'`, and keep the module out of production bundles; check the build output). Disallow all built-in Claude Code tools, use a custom system prompt, run from a neutral working directory with no filesystem settings, and use the Node runtime. Never ship it or let it serve anyone else. Run it with `npm run dev:local` (binds to 127.0.0.1); the chat route also rejects non-localhost Host headers. The provider forwards `ANTHROPIC_*` env vars to the subprocess, so `claude-local.ts` strips `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` to keep it on the subscription. It ignores `maxOutputTokens`, and it folds a `system` call option into the user prompt, so it sets `systemPrompt` itself. It also ignores AI SDK tools: the app's tools reach it as an in-process MCP server (`stone-and-star`), allow-listed by exact name (`mcp__stone-and-star__<tool>`), with `maxTurns` 6. MCP rejects Zod `.default()` in tool inputs, so make such fields optional and default them in the handler. Its usage reports Claude Code's multi-turn totals, so guest token budgets ignore `dev_local` rows.
 - **Visitor API keys** stay in the browser (sessionStorage) and are sent per request in the `x-anthropic-key` header. Never persist or log them server-side.
 - **Theme tokens:** `--star` (cool, sky elements) and `--stone` (warm, monuments) on every theme; `--ember` on site themes. Site themes are `[data-theme='<name>']` blocks in `app/globals.css` with light and `.dark` variants.
 - **Deterministic code does the math** (ratios, units, astronomy, coordinates, dates), with unit tests. The AI explains results; it never computes authoritative numbers, runs arbitrary SQL or JS, or edits published records.
@@ -115,7 +129,7 @@ Models, terrain flattening and labels read anchors and measurements through the 
 - Work on a feature branch and open a PR; Zach reviews and merges. Never commit to `main`.
 - Light and dark mode. The home page uses a neutral theme; each site gets its own theme from its route layout.
 - Check UI changes in the running app (dev server and a browser), not only with a build.
-- Before a PR: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, and grep `.next/` for `claude-agent-sdk` (must find nothing).
+- Before a PR: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, and `rg -l -uu claude-agent-sdk .next --glob '!.next/dev/**' --glob '!.next/cache/**'` (must find nothing; the TypeScript cache in `.next/cache` names it and is never shipped).
 
 ## Project notes
 
